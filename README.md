@@ -26,7 +26,7 @@ https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/index.json
 
 - 사이트 도메인 숫자가 바뀌면(예: marumaru113) 확장 설정 → **사이트 주소**에 새 주소를 넣으면 돼요.
 - Hitomi는 Tachiyomi/Mihon Hitomi 확장을 옮긴 거예요. 검색창에 hitomi 검색 문법(`female:big_breasts -netorare`)이나 갤러리 번호, 주소를 넣을 수 있어요. 필터에서 정렬, 종류, 태그, 작가, 그룹, 시리즈, 캐릭터를 고를 수 있어요.
-- AVsee는 Cloudflare 보안 확인을 거치는 사이트예요. 처음에 오류가 나면 웹뷰로 사이트를 한 번 열어 확인을 통과한 뒤 다시 시도하세요. 재생 주소를 못 찾는 영상은 웹뷰로 보세요.
+- AVsee는 Cloudflare가 앱 요청을 막아서, 페이지를 앱의 웹뷰로 열어 읽어요(조금 느려요). 오류가 나면 웹뷰로 사이트를 한 번 열어 확인을 마친 뒤 다시 시도하세요. 재생 주소를 못 찾는 영상은 웹뷰로 보세요.
 - 마루마루의 포인트 구매 회차는 열리지 않아요. 이때는 안내 메시지가 나와요.
 
 ## 개발

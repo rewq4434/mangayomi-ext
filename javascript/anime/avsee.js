@@ -15,13 +15,16 @@ const mangayomiSources = [
     isManga: false,
     isNsfw: true,
     hasCloudflare: true,
-    version: "0.1.2",
+    version: "0.2.0",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/anime/avsee.js",
   },
 ];
 
+
+const AVS_UA =
+  "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
 
 // 영상 게시판 (메뉴 기준)
 const AVS_BOARDS = [
@@ -64,21 +67,19 @@ class DefaultExtension extends MProvider {
     return AVS_BOARDS.some(([k]) => k === v) ? v : "javm";
   }
 
-  // 통신 방식: 기본은 Dart 클라이언트(Chrome과 같은 BoringSSL).
-  // 앱 기본(rhttp)은 Cloudflare가 봇으로 판단해 웹뷰 통과 쿠키가 있어도 막는 경우가 있습니다.
-  get useDartClient() {
-    const v = this.prefs.get("use_dart_client");
+  // 페이지를 웹뷰로 읽을지 (기본 켬). Cloudflare가 앱 요청을 막아서, 앱의 웹뷰로 페이지를 열어 읽습니다.
+  get useWebview() {
+    const v = this.prefs.get("use_webview");
     return v === undefined || v === null || v === "" ? true : v === true || v === "true";
   }
 
   get client() {
-    return this._client || (this._client = new Client(this.useDartClient ? { useDartHttpClient: true } : undefined));
+    return this._client || (this._client = new Client({ timeout: 25, connectTimeout: 10 }));
   }
 
+  // 표지·썸네일 이미지 요청에 쓰입니다. (Glitch는 Cloudflare 통과 쿠키가 있으면 웹뷰 User-Agent로 바꿔 보냅니다)
   getHeaders(url) {
-    // User-Agent는 넣지 않습니다. Cloudflare 통과 쿠키(cf_clearance)는 웹뷰의 User-Agent에 묶여 있고,
-    // 망가요미는 요청에 User-Agent가 없을 때만 웹뷰의 User-Agent를 넣어 주기 때문입니다.
-    return { Referer: this.baseUrl + "/" };
+    return { "User-Agent": AVS_UA, Referer: this.baseUrl + "/" };
   }
 
   getSourcePreferences() {
@@ -94,10 +95,10 @@ class DefaultExtension extends MProvider {
         },
       },
       {
-        key: "use_dart_client",
+        key: "use_webview",
         switchPreferenceCompat: {
-          title: "Dart 통신 방식 사용",
-          summary: "Cloudflare 오류가 계속 나면 이 설정을 바꿔 보세요 (켬: Dart, 끔: 앱 기본). 바꾼 뒤 앱을 다시 시작하세요.",
+          title: "웹뷰로 불러오기",
+          summary: "켜면 페이지를 앱의 웹뷰로 열어 읽습니다(Cloudflare 통과). 끄면 일반 요청을 먼저 시도합니다.",
           value: true,
         },
       },
@@ -114,15 +115,26 @@ class DefaultExtension extends MProvider {
     ];
   }
 
+  // 모든 페이지 요청은 여기로 모읍니다.
   async request(url) {
+    if (this.useWebview) return this.webviewHtml(url);
+    try {
+      return await this.clientHtml(url);
+    } catch (e) {
+      if (/Cloudflare|HTTP 403|HTTP 503/i.test(String(e && e.message))) return this.webviewHtml(url);
+      throw e;
+    }
+  }
+
+  async clientHtml(url) {
     let last = null;
     for (let i = 0; i < 2; i++) {
       try {
         const res = await this.client.get(url, this.getHeaders());
         const body = String(res.body || "");
-        // 정상 페이지에도 Cloudflare 스크립트가 들어 있으므로 확인 화면 제목으로만 판단합니다.
-        if (/<title>\s*(Just a moment|Attention Required)/i.test(body))
-          throw new Error("Cloudflare 확인이 필요합니다. 웹뷰에서 사이트를 한 번 연 뒤 다시 시도해 주세요.");
+        // 정상 페이지에도 Cloudflare 스크립트가 들어 있으므로 확인 화면 표시로만 판단합니다.
+        if (/<title>\s*(Just a moment|Attention Required)|id="challenge-(?:running|form|error-text)"/i.test(body))
+          throw new Error("Cloudflare 확인이 필요합니다.");
         if (res.statusCode >= 200 && res.statusCode < 300) return body;
         last = new Error(`사이트 요청에 실패했습니다 (HTTP ${res.statusCode}).`);
         if (![408, 429, 500, 502, 503, 504].includes(res.statusCode)) break;
@@ -132,6 +144,34 @@ class DefaultExtension extends MProvider {
       }
     }
     throw last;
+  }
+
+  // 앱의 웹뷰로 페이지를 열고, Cloudflare 확인 화면이 끝나 실제 내용이 나타나면 HTML 전체를 돌려받습니다.
+  async webviewHtml(url) {
+    const script = `(function () {
+      var tries = 0;
+      var timer = setInterval(function () {
+        tries++;
+        var challenged = /just a moment|attention required/i.test(document.title) ||
+          document.querySelector("#challenge-running, #challenge-form, #challenge-error-text, .cf-turnstile, #cf-chl-widget");
+        var ready = document.querySelector(".list-item, .view-wrap, .search-result, .search-results, .pagination, .discover-summary");
+        var done = function (v) { clearInterval(timer); window.flutter_inappwebview.callHandler("setResponse", v); };
+        if (!challenged && ready) return done(document.documentElement.outerHTML);
+        if (!challenged && tries > 20 && document.readyState === "complete") return done(document.documentElement.outerHTML);
+        if (tries > 90) return done(challenged ? "__AVS_CHALLENGE__" : document.documentElement.outerHTML);
+      }, 500);
+    })();`;
+    let html = "";
+    try {
+      // 헤더는 비워 둡니다: 웹뷰가 자기 User-Agent와 Cloudflare 쿠키를 그대로 쓰도록.
+      html = String((await evaluateJavascriptViaWebview(url, {}, [script], 55)) || "");
+    } catch (e) {
+      throw new Error("웹뷰로 페이지를 열지 못했습니다. 웹뷰에서 사이트를 한 번 연 뒤 다시 시도해 주세요.");
+    }
+    if (html === "__AVS_CHALLENGE__")
+      throw new Error("Cloudflare 확인을 통과하지 못했습니다. 웹뷰에서 사이트를 열어 확인을 마친 뒤 다시 시도해 주세요.");
+    if (!html.trim()) throw new Error("페이지를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    return html;
   }
 
   path(url) {
@@ -201,9 +241,11 @@ class DefaultExtension extends MProvider {
     const list = r1.list.slice();
     let hasNext = r1.hasNextPage;
     if (hasNext) {
-      const rest = await Promise.all(
-        [first + 1, first + 2].map((p) => this.boardPage(board, p, opts).catch(() => ({ list: [], hasNextPage: false }))),
-      );
+      const more = (p) => this.boardPage(board, p, opts).catch(() => ({ list: [], hasNextPage: false }));
+      // 웹뷰는 무거워서 차례로, 일반 요청은 동시에 불러옵니다.
+      const rest = [];
+      if (this.useWebview) for (const p of [first + 1, first + 2]) rest.push(await more(p));
+      else rest.push(...(await Promise.all([first + 1, first + 2].map(more))));
       for (const r of rest) for (const x of r.list) if (!seen.has(x.link)) seen.add(x.link) && list.push(x);
       hasNext = rest[1].hasNextPage;
     }

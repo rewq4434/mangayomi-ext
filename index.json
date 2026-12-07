@@ -34,9 +34,9 @@
     "lang": "ko",
     "baseUrl": "https://05.avsee.is",
     "apiUrl": "",
-    "version": "0.1.2",
+    "version": "0.2.0",
     "isNsfw": true,
-    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/anime/avsee.js?v=0.1.2",
+    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/anime/avsee.js?v=0.2.0",
     "iconUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/avsee.png"
   },
   {
