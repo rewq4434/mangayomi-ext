@@ -40,7 +40,8 @@ for (const file of files.sort()) {
       version: s.version,
       isNsfw: !!s.isNsfw,
       ...(s.additionalParams ? { additionalParams: s.additionalParams } : {}),
-      sourceCodeUrl: `${REPO_RAW}/${rel}`,
+      // 버전별 주소(?v=)로 바꿔 앱·GitHub 캐시가 예전 코드를 주지 않게 합니다.
+      sourceCodeUrl: `${REPO_RAW}/${rel}?v=${s.version}`,
       iconUrl: s.iconUrl,
     });
   }
@@ -49,5 +50,9 @@ for (const file of files.sort()) {
 const ids = index.map((s) => s.id);
 if (new Set(ids).size !== ids.length) throw new Error("중복된 소스 id가 있습니다.");
 fs.writeFileSync(path.join(root, "index.json"), JSON.stringify(index, null, 2) + "\n");
+fs.writeFileSync(
+  path.join(root, "repo.json"),
+  JSON.stringify({ name: "rewq4434 망가요미 확장", website: "https://github.com/rewq4434/mangayomi-ext" }, null, 2) + "\n",
+);
 console.log(`index.json: ${index.length}개 소스`);
 for (const s of index) console.log(`  - ${s.name} v${s.version} (${["만화", "애니", "소설"][s.itemType]})`);

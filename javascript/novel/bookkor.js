@@ -1,11 +1,11 @@
-// 북코 (015.bookkor.com) - 웹소설
+// 북코 (021.bookkor.com) - 웹소설
 // 사이트는 Laravel + Inertia.js로 되어 있어 페이지 데이터(JSON)를 X-Inertia 헤더로 바로 받아옵니다.
 const mangayomiSources = [
   {
     id: 529174860,
     name: "북코 소설",
     lang: "ko",
-    baseUrl: "https://015.bookkor.com",
+    baseUrl: "https://021.bookkor.com",
     apiUrl: "",
     iconUrl: "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/bookkor.png",
     typeSource: "single",
@@ -13,7 +13,7 @@ const mangayomiSources = [
     isManga: false,
     isNsfw: false,
     hasCloudflare: false,
-    version: "1.0.2",
+    version: "1.0.3",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/novel/bookkor.js",
@@ -69,9 +69,13 @@ class DefaultExtension extends MProvider {
     return true;
   }
 
+  // 사이트 주소 설정값. 예전 주소(014·015, 지금은 021로 이동 확인됨)를 저장해 둔 경우엔 기본 주소를 씁니다.
+  // 사용자 정보(user@)가 들어간 주소는 받지 않습니다.
   get baseUrl() {
     const pref = String(new SharedPreferences().get("base_url") || "").trim().replace(/\/+$/, "");
-    return /^https?:\/\/[^\s/]+$/i.test(pref) ? pref : this.source.baseUrl;
+    const retired = ["https://014.bookkor.com", "https://015.bookkor.com"];
+    if (!/^https?:\/\/[^\s/@]+$/i.test(pref) || retired.includes(pref.toLowerCase())) return this.source.baseUrl;
+    return pref;
   }
 
   get client() {
@@ -91,7 +95,7 @@ class DefaultExtension extends MProvider {
           summary: "도메인 숫자가 바뀌면 새 주소를 입력하세요. 비우면 기본 주소를 사용합니다.",
           value: "",
           dialogTitle: "사이트 주소",
-          dialogMessage: "예: https://015.bookkor.com",
+          dialogMessage: "예: https://021.bookkor.com",
         },
       },
     ];
@@ -311,6 +315,9 @@ class DefaultExtension extends MProvider {
     let html = String(ep?.body?.html || "");
     if (!html && typeof ep?.body === "string") html = ep.body;
     html = html.replace(/<(script|style|iframe)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "").trim();
+    if (!html && data.props.bodyTicket)
+      // 2026-12: 사이트가 본문을 서명된 티켓으로 따로 내려주는 보호 방식으로 바뀌어 앱에서는 읽지 않습니다.
+      throw new Error("북코가 본문 보호 방식을 바꿔 앱에서 본문을 읽을 수 없습니다. 웹뷰로 사이트에서 읽어 주세요.");
     if (!html) throw new Error("회차 본문이 비어 있습니다.");
     return `<h2>${bkEscape(ep.title || name || "")}</h2>\n${html}`;
   }
