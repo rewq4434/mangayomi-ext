@@ -201,9 +201,9 @@
     "lang": "ko",
     "baseUrl": "https://021.bookkor.com",
     "apiUrl": "",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "isNsfw": false,
-    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/novel/bookkor.js?v=1.0.3",
+    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/novel/bookkor.js?v=1.0.4",
     "iconUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/bookkor.png"
   }
 ]

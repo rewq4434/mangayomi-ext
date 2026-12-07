@@ -13,7 +13,7 @@ const mangayomiSources = [
     isManga: false,
     isNsfw: false,
     hasCloudflare: false,
-    version: "1.0.3",
+    version: "1.0.4",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/novel/bookkor.js",
@@ -309,15 +309,43 @@ class DefaultExtension extends MProvider {
     };
   }
 
+  // 웹뷰로 회차 페이지를 열고, 본문(article.novel-reader)이 채워지면 그 HTML을 돌려받습니다.
+  async webviewBody(url) {
+    const script = `(function () {
+      var tries = 0;
+      var timer = setInterval(function () {
+        tries++;
+        var art = document.querySelector("article.novel-reader");
+        var blocked = document.querySelector("[data-bk-blk-notice]");
+        var done = function (v) { clearInterval(timer); window.flutter_inappwebview.callHandler("setResponse", v); };
+        if (art && art.querySelector("p") && art.innerText.trim().length > 20) return done(art.innerHTML);
+        if (blocked) return done("__BK_BLOCKED__");
+        if (tries > 80) return done("");
+      }, 500);
+    })();`;
+    let html = "";
+    try {
+      html = String((await evaluateJavascriptViaWebview(url, this.getHeaders(), [script], 50)) || "");
+    } catch (e) {
+      throw new Error("웹뷰로 본문을 불러오지 못했습니다. 웹뷰에서 사이트를 한 번 연 뒤 다시 시도해 주세요.");
+    }
+    if (html === "__BK_BLOCKED__")
+      throw new Error("북코가 본문 표시를 막았습니다. 웹뷰로 사이트에서 직접 읽어 주세요.");
+    if (!html.trim())
+      throw new Error("본문을 불러오지 못했습니다. 잠시 후 다시 시도하거나 웹뷰로 사이트에서 읽어 주세요.");
+    return html;
+  }
+
   async getHtmlContent(name, url) {
     const data = await this.page(this.path(url));
     const ep = data.props.episode;
     let html = String(ep?.body?.html || "");
     if (!html && typeof ep?.body === "string") html = ep.body;
     html = html.replace(/<(script|style|iframe)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "").trim();
-    if (!html && data.props.bodyTicket)
-      // 2026-12: 사이트가 본문을 서명된 티켓으로 따로 내려주는 보호 방식으로 바뀌어 앱에서는 읽지 않습니다.
-      throw new Error("북코가 본문 보호 방식을 바꿔 앱에서 본문을 읽을 수 없습니다. 웹뷰로 사이트에서 읽어 주세요.");
+    // 2026-12: 본문이 페이지 데이터에서 빠지고, 사이트 화면이 따로 불러와 그리는 방식으로 바뀌었습니다.
+    // 그 보호 방식을 흉내 내지 않고, 앱의 웹뷰로 회차 페이지를 열어 화면에 그려진 본문을 가져옵니다.
+    if (!html && data.props.bodyTicket) html = await this.webviewBody(this.baseUrl + this.path(url));
+    html = html.replace(/<(script|style|iframe)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "").trim();
     if (!html) throw new Error("회차 본문이 비어 있습니다.");
     return `<h2>${bkEscape(ep.title || name || "")}</h2>\n${html}`;
   }
