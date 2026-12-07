@@ -1,4 +1,4 @@
-// AVsee (05.avsee.is) - 성인 영상 (그누보드/아미나 기반)
+// AVsee (04.avsee.is) - 성인 영상 (그누보드/아미나 기반)
 // 사이트 전체가 Cloudflare 보안 확인을 거치므로 hasCloudflare: true
 // (앱이 웹뷰로 확인을 한 번 통과한 뒤 그 쿠키로 접속합니다).
 // 목록은 /{게시판}?page=N, 게시판 안 검색은 /{게시판}?sfl=wr_subject||wr_content&stx=..., 전체 검색은 /bbs/search.php
@@ -7,7 +7,7 @@ const mangayomiSources = [
     id: 735190428,
     name: "AVsee",
     lang: "ko",
-    baseUrl: "https://05.avsee.is",
+    baseUrl: "https://04.avsee.is",
     apiUrl: "",
     iconUrl: "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/avsee.png",
     typeSource: "single",
@@ -15,7 +15,7 @@ const mangayomiSources = [
     isManga: false,
     isNsfw: true,
     hasCloudflare: true,
-    version: "0.2.3",
+    version: "0.3.0",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/anime/avsee.js",
@@ -88,10 +88,30 @@ class DefaultExtension extends MProvider {
         key: "base_url",
         editTextPreference: {
           title: "사이트 주소",
-          summary: "도메인 숫자가 바뀌면(05 → 06 …) 새 주소를 입력하세요. 비우면 기본 주소를 사용합니다.",
+          summary: "도메인 숫자가 바뀌면(04 → 05 …) 새 주소를 입력하세요. 비우면 기본 주소를 사용합니다.",
           value: "",
           dialogTitle: "사이트 주소",
-          dialogMessage: "예: https://05.avsee.is",
+          dialogMessage: "예: https://04.avsee.is",
+        },
+      },
+      {
+        key: "login_id",
+        editTextPreference: {
+          title: "로그인 아이디",
+          summary: "검색 등 로그인이 필요한 기능에 씁니다. 이 기기 안에만 저장됩니다.",
+          value: "",
+          dialogTitle: "로그인 아이디",
+          dialogMessage: "AVsee 아이디",
+        },
+      },
+      {
+        key: "login_password",
+        editTextPreference: {
+          title: "로그인 비밀번호",
+          summary: "이 기기 안에만 저장되며 사이트 로그인에만 쓰입니다.",
+          value: "",
+          dialogTitle: "로그인 비밀번호",
+          dialogMessage: "AVsee 비밀번호",
         },
       },
       {
@@ -116,7 +136,19 @@ class DefaultExtension extends MProvider {
   }
 
   // 모든 페이지 요청은 여기로 모읍니다.
+  // 로그인이 필요해 보이면 설정된 아이디로 한 번 로그인한 뒤 다시 불러옵니다.
   async request(url) {
+    let html = await this.fetchHtml(url);
+    if (this.needsLogin(html)) {
+      if (!this.hasLogin) throw new Error("로그인이 필요합니다. 확장 설정에 아이디·비밀번호를 넣거나, 웹뷰에서 로그인한 뒤 다시 시도해 주세요.");
+      await this.login();
+      html = await this.fetchHtml(url);
+      if (this.needsLogin(html)) throw new Error("로그인 후에도 볼 수 없는 페이지입니다. 웹뷰에서 직접 확인해 주세요.");
+    }
+    return html;
+  }
+
+  async fetchHtml(url) {
     if (this.useWebview) return this.webviewHtml(url);
     try {
       return await this.clientHtml(url);
@@ -124,6 +156,66 @@ class DefaultExtension extends MProvider {
       if (/Cloudflare|HTTP 403|HTTP 503/i.test(String(e && e.message))) return this.webviewHtml(url);
       throw e;
     }
+  }
+
+  get loginId() {
+    return String(this.prefs.get("login_id") || "").trim();
+  }
+
+  get loginPassword() {
+    return String(this.prefs.get("login_password") || "");
+  }
+
+  get hasLogin() {
+    return !!(this.loginId && this.loginPassword);
+  }
+
+  // 그누보드가 비회원에게 보내는 안내(경고창 후 뒤로가기/로그인 페이지로 이동)인지 확인합니다.
+  needsLogin(html) {
+    const h = String(html || "");
+    if (/logout\.php/.test(h)) return false; // 이미 로그인됨
+    return (
+      /<script[^>]*>\s*alert\([^)]*(로그인|회원만|회원 전용|권한이 없)/.test(h) ||
+      /location\.(?:replace|href)\s*[=(]\s*["'][^"']*\/bbs\/login\.php/.test(h) ||
+      (/<form[^>]+name=["']?flogin/i.test(h) && !/class="(?:list-item|view-wrap|search-result)/.test(h))
+    );
+  }
+
+  // 웹뷰에서 로그인 페이지를 열고, 사이트의 로그인 폼 그대로(숨은 값 포함) 아이디·비밀번호를 보내 로그인합니다.
+  // 웹뷰 쿠키는 앱 전체에서 공유되므로 이후 웹뷰로 여는 페이지는 로그인 상태가 됩니다.
+  async login() {
+    if (this._loginAt && Date.now() - this._loginAt < 60 * 1000) return;
+    this._loginAt = Date.now();
+    const id = JSON.stringify(this.loginId);
+    const pw = JSON.stringify(this.loginPassword);
+    const script = `(function () {
+      var send = function (v) { window.flutter_inappwebview.callHandler("setResponse", v); };
+      if (document.querySelector('a[href*="logout.php"]')) return send("ALREADY");
+      var idEl = document.querySelector('input[name="mb_id"]');
+      var pwEl = document.querySelector('input[name="mb_password"]');
+      if (!idEl || !pwEl || !idEl.form) return send("NOFORM");
+      idEl.value = ${id}; pwEl.value = ${pw};
+      var form = idEl.form;
+      var auto = form.querySelector('input[name="auto_login"]'); if (auto) auto.checked = true;
+      fetch(form.action || "/bbs/login_check.php", { method: "POST", body: new FormData(form), credentials: "include" })
+        .then(function (r) { return r.text(); })
+        .then(function (t) {
+          var m = /alert\\(["']([^"']{0,120})/.exec(t);
+          return fetch("/", { credentials: "include" }).then(function (r) { return r.text(); })
+            .then(function (home) { send(/logout\\.php/.test(home) ? "OK" : "FAIL:" + (m ? m[1] : "")); });
+        })
+        .catch(function (e) { send("FAIL:" + e); });
+    })();`;
+    let res = "";
+    try {
+      res = String((await evaluateJavascriptViaWebview(this.baseUrl + "/bbs/login.php", {}, [script], 40)) || "");
+    } catch (e) {
+      throw new Error("웹뷰로 로그인하지 못했습니다. 웹뷰에서 직접 로그인해 주세요.");
+    }
+    if (res === "OK" || res === "ALREADY") return;
+    if (res === "NOFORM") throw new Error("로그인 화면을 찾지 못했습니다. 웹뷰에서 직접 로그인해 주세요.");
+    const why = res.replace(/^FAIL:/, "").trim();
+    throw new Error("로그인에 실패했습니다" + (why ? `: ${why}` : ". 아이디·비밀번호를 확인해 주세요."));
   }
 
   async clientHtml(url) {
@@ -262,7 +354,14 @@ class DefaultExtension extends MProvider {
     if (sort) q.push("sst=" + encodeURIComponent(sort), "sod=desc");
     q.push("page=" + page);
     const url = `${this.baseUrl}/${board}?${q.join("&")}`;
-    return this.parseBoardList(await this.request(url), page);
+    let html = await this.request(url);
+    let res = this.parseBoardList(html, page);
+    if (query && page === 1 && !res.list.length && !/logout\.php/.test(html)) {
+      await this.loginForSearch();
+      html = await this.request(url);
+      res = this.parseBoardList(html, page);
+    }
+    return res;
   }
 
   getPopular(page) {
@@ -280,11 +379,11 @@ class DefaultExtension extends MProvider {
   }
 
   // 전체 검색: 결과가 게시판별로 묶여 나오므로 영상 게시판 글만 모읍니다.
-  async globalSearch(query, page, sort) {
+  async globalSearch(query, page, sort, retried = false) {
     const url =
       `${this.baseUrl}/bbs/search.php?sfl=${encodeURIComponent("wr_subject||wr_content")}` +
       `&stx=${encodeURIComponent(query)}&sop=and&result_type=all` +
-      `&result_sort=${AVS_SEARCH_SORT[sort] || "newest"}&page=${page}`;
+      `&result_sort=${AVS_SEARCH_SORT[sort] || "newest"}&gr_id=&srows=10&onetable=&page=${page}`;
     const html = await this.request(url);
     const doc = new Document(html);
     const boards = new Set(AVS_BOARDS.map(([k]) => k));
@@ -306,7 +405,18 @@ class DefaultExtension extends MProvider {
     // "1 / 4 페이지"
     const m = /(\d+)\s*\/\s*(\d+)\s*페이지/.exec(this.text(doc.selectFirst(".discover-summary")) || html);
     const hasNext = m ? Number(m[1]) < Number(m[2]) : this.maxPage(doc, page) > page;
-    return { list, hasNextPage: hasNext };
+    if (!list.length && page === 1 && !retried && !/logout\.php/.test(html)) {
+      await this.loginForSearch();
+      return this.globalSearch(query, page, sort, true);
+    }
+    return { list, hasNextPage: list.length > 0 && hasNext };
+  }
+
+  // 비로그인 상태에서 검색 결과가 비면: 아이디가 설정돼 있으면 로그인하고, 없으면 안내합니다.
+  async loginForSearch() {
+    if (!this.hasLogin)
+      throw new Error("검색 결과가 없습니다. 로그인하지 않은 상태라 검색이 안 될 수 있어요. 확장 설정에 아이디·비밀번호를 넣거나 웹뷰에서 로그인해 주세요.");
+    await this.login();
   }
 
   async search(query, page, filters) {

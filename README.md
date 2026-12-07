@@ -22,11 +22,11 @@ https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/index.json
 | 북코 소설 | 소설 | 015.bookkor.com | `javascript/novel/bookkor.js` |
 | Hitomi (한국어 / 日本語 / English / 전체 언어) | 만화 | hitomi.la | `javascript/manga/hitomi.js` |
 | 123AV | 애니(동영상) | 123av.com | `javascript/anime/123av.js` |
-| AVsee | 애니(동영상) | 05.avsee.is | `javascript/anime/avsee.js` |
+| AVsee | 애니(동영상) | 04.avsee.is | `javascript/anime/avsee.js` |
 
 - 사이트 도메인 숫자가 바뀌면(예: marumaru113) 확장 설정 → **사이트 주소**에 새 주소를 넣으면 돼요.
 - Hitomi는 Tachiyomi/Mihon Hitomi 확장을 옮긴 거예요. 검색창에 hitomi 검색 문법(`female:big_breasts -netorare`)이나 갤러리 번호, 주소를 넣을 수 있어요. 필터에서 정렬, 종류, 태그, 작가, 그룹, 시리즈, 캐릭터를 고를 수 있어요.
-- AVsee는 Cloudflare가 앱 요청을 막아서, 페이지를 앱의 웹뷰로 열어 읽어요(조금 느려요). 오류가 나면 웹뷰로 사이트를 한 번 열어 확인을 마친 뒤 다시 시도하세요. 재생 주소를 못 찾는 영상은 웹뷰로 보세요.
+- AVsee는 Cloudflare가 앱 요청을 막아서, 페이지를 앱의 웹뷰로 열어 읽어요(조금 느려요). 오류가 나면 웹뷰로 사이트를 한 번 열어 확인을 마친 뒤 다시 시도하세요. 재생 주소를 못 찾는 영상은 웹뷰로 보세요. 검색처럼 로그인이 필요한 기능은 확장 설정에 아이디·비밀번호를 넣으면 자동으로 로그인해요(기기 안에만 저장). 웹뷰에서 직접 로그인해도 돼요.
 - 마루마루의 포인트 구매 회차는 열리지 않아요. 이때는 안내 메시지가 나와요.
 
 ## 개발

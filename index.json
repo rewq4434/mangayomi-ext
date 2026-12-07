@@ -32,11 +32,11 @@
     "id": 735190428,
     "name": "AVsee",
     "lang": "ko",
-    "baseUrl": "https://05.avsee.is",
+    "baseUrl": "https://04.avsee.is",
     "apiUrl": "",
-    "version": "0.2.3",
+    "version": "0.3.0",
     "isNsfw": true,
-    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/anime/avsee.js?v=0.2.3",
+    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/anime/avsee.js?v=0.3.0",
     "iconUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/avsee.png"
   },
   {
