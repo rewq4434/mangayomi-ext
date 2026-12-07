@@ -14,7 +14,7 @@ const mangayomiSources = [
     isManga: true,
     isNsfw: true,
     hasCloudflare: false,
-    version: "1.0.4",
+    version: "1.0.5",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/marumaru.js",
@@ -32,7 +32,7 @@ const mangayomiSources = [
     isManga: true,
     isNsfw: true,
     hasCloudflare: false,
-    version: "1.0.4",
+    version: "1.0.5",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/marumaru.js",
@@ -50,7 +50,7 @@ const mangayomiSources = [
     isManga: false,
     isNsfw: true,
     hasCloudflare: false,
-    version: "1.0.4",
+    version: "1.0.5",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/marumaru.js",
@@ -119,7 +119,8 @@ class DefaultExtension extends MProvider {
   }
 
   get client() {
-    return this._client || (this._client = new Client());
+    // 응답 없는 요청에서 무한히 기다리지 않도록 시간 제한(초)을 둡니다.
+    return this._client || (this._client = new Client({ timeout: 20, connectTimeout: 10 }));
   }
 
   getHeaders(url) {
@@ -264,21 +265,31 @@ class DefaultExtension extends MProvider {
     const w = detail?.work;
     if (!w) throw new Error("작품 정보를 찾을 수 없습니다.");
 
-    // 회차 목록은 리더 API에서 100개씩 페이지로 가져옵니다.
-    const base = String(detail.episodesUrl || `${MARU_READER}/works/${id}`).split("?")[0];
-    const first = await this.json(`${base}?page=1&size=${MARU_EP_SIZE}`);
-    const total = Number(first?.total || 0);
-    const pages = Math.min(Math.ceil(total / MARU_EP_SIZE), 200);
-    const rest = [];
-    for (let p = 2; p <= pages; p++) rest.push(this.json(`${base}?page=${p}&size=${MARU_EP_SIZE}`));
-    const all = [first, ...(await Promise.all(rest))];
-
+    // 회차 목록: 2026-12부터 작품 정보(/api/works/{id})에 episodes가 바로 들어 있습니다(camelCase).
+    // 없을 때만 예전 리더 API(100개씩 페이지)를 씁니다.
     const seen = new Map();
-    for (const page of all) {
-      for (const e of page?.episodes || []) {
-        if (!e || e.id == null || seen.has(e.id)) continue;
-        seen.set(e.id, e);
-      }
+    const add = (e) => {
+      if (!e || e.id == null || seen.has(e.id)) return;
+      seen.set(e.id, {
+        id: e.id,
+        number: e.number,
+        title: e.title,
+        published_at: e.published_at ?? e.publishedAt,
+        show_status: e.show_status ?? e.showStatus,
+      });
+    };
+    let synopsisFallback = "";
+    if (Array.isArray(detail.episodes) && detail.episodes.length) {
+      detail.episodes.forEach(add);
+    } else {
+      const base = String(detail.episodesUrl || `${MARU_READER}/works/${id}`).split("?")[0];
+      const first = await this.json(`${base}?page=1&size=${MARU_EP_SIZE}`);
+      const total = Number(first?.total || 0);
+      const pages = Math.min(Math.ceil(total / MARU_EP_SIZE), 200);
+      const rest = [];
+      for (let p = 2; p <= pages; p++) rest.push(this.json(`${base}?page=${p}&size=${MARU_EP_SIZE}`));
+      for (const page of [first, ...(await Promise.all(rest))]) (page?.episodes || []).forEach(add);
+      synopsisFallback = String(first?.synopsis || "");
     }
     const episodes = [...seen.values()].sort((a, b) => (Number(b.number) || 0) - (Number(a.number) || 0));
 
@@ -307,7 +318,7 @@ class DefaultExtension extends MProvider {
       .map((g) => g.trim())
       .filter(Boolean);
     const info = [w.platform, w.weekday && w.weekday !== "ALL" ? w.weekday + "요일" : ""].filter(Boolean).join(" · ");
-    const synopsis = String(detail.synopsis || first?.synopsis || "").trim();
+    const synopsis = String(detail.synopsis || synopsisFallback).trim();
 
     return {
       name: String(w.title || "").trim(),
@@ -332,8 +343,8 @@ class DefaultExtension extends MProvider {
       const batch = episodes.slice(i, i + BATCH);
       const results = await Promise.all(
         batch.map((e) =>
-          this.json(`${MARU_READER}/episodes/${e.id}`)
-            .then((d) => (d?.item?.body || []).some((b) => b && b.kind === "paid"))
+          this.episodeById(e.id)
+            .then((item) => (item?.body || []).some((b) => b && b.kind === "paid"))
             .catch(() => false),
         ),
       );
@@ -349,13 +360,25 @@ class DefaultExtension extends MProvider {
     return paid;
   }
 
+  // 회차 본문: 사이트가 쓰는 /api/episodes/{id}의 bodyJson을 먼저 쓰고(2026-12부터 예전 리더 API는 대부분 404),
+  // 실패하면 예전 리더 API로 넘어갑니다. 두 응답을 같은 모양({ title, body })으로 맞춥니다.
   async episodeBody(url) {
     const m = /\/episodes\/(\d+)/.exec(String(url));
     if (!m) throw new Error("올바른 회차 주소가 아닙니다.");
-    const data = await this.json(`${MARU_READER}/episodes/${m[1]}`);
-    const item = data?.item;
-    if (!item) throw new Error("회차를 불러오지 못했습니다.");
-    return item;
+    return this.episodeById(m[1]);
+  }
+
+  async episodeById(id) {
+    try {
+      const d = await this.api("/api/episodes/" + id);
+      if (d && d.id != null && typeof d.bodyJson === "string") {
+        const body = JSON.parse(d.bodyJson || "[]");
+        return { id: d.id, number: d.number, title: d.title, body: Array.isArray(body) ? body : [] };
+      }
+    } catch (e) {}
+    const data = await this.json(`${MARU_READER}/episodes/${id}`);
+    if (!data?.item) throw new Error("회차를 불러오지 못했습니다.");
+    return data.item;
   }
 
   blockMessage(body) {

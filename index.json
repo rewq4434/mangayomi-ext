@@ -138,10 +138,10 @@
     "lang": "ko",
     "baseUrl": "https://marumaru112.com",
     "apiUrl": "",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "isNsfw": true,
     "additionalParams": "{\"media\":\"WEBTOON\"}",
-    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/marumaru.js?v=1.0.4",
+    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/marumaru.js?v=1.0.5",
     "iconUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/marumaru.png"
   },
   {
@@ -159,10 +159,10 @@
     "lang": "ko",
     "baseUrl": "https://marumaru112.com",
     "apiUrl": "",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "isNsfw": true,
     "additionalParams": "{\"media\":\"MANHWA\"}",
-    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/marumaru.js?v=1.0.4",
+    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/marumaru.js?v=1.0.5",
     "iconUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/marumaru.png"
   },
   {
@@ -180,10 +180,10 @@
     "lang": "ko",
     "baseUrl": "https://marumaru112.com",
     "apiUrl": "",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "isNsfw": true,
     "additionalParams": "{\"media\":\"NOVEL\"}",
-    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/marumaru.js?v=1.0.4",
+    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/marumaru.js?v=1.0.5",
     "iconUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/marumaru.png"
   },
   {
