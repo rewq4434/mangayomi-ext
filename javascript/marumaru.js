@@ -14,7 +14,7 @@ const mangayomiSources = [
     isManga: true,
     isNsfw: true,
     hasCloudflare: false,
-    version: "1.0.5",
+    version: "1.0.6",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/marumaru.js",
@@ -32,7 +32,7 @@ const mangayomiSources = [
     isManga: true,
     isNsfw: true,
     hasCloudflare: false,
-    version: "1.0.5",
+    version: "1.0.6",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/marumaru.js",
@@ -50,7 +50,7 @@ const mangayomiSources = [
     isManga: false,
     isNsfw: true,
     hasCloudflare: false,
-    version: "1.0.5",
+    version: "1.0.6",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/marumaru.js",
@@ -373,12 +373,21 @@ class DefaultExtension extends MProvider {
       const d = await this.api("/api/episodes/" + id);
       if (d && d.id != null && typeof d.bodyJson === "string") {
         const body = JSON.parse(d.bodyJson || "[]");
-        return { id: d.id, number: d.number, title: d.title, body: Array.isArray(body) ? body : [] };
+        // 일부 회차(특히 소설)는 여기서 빈 본문이 와서, 그때는 예전 리더 API로 넘어갑니다.
+        if (Array.isArray(body) && body.length) return { id: d.id, number: d.number, title: d.title, body };
       }
     } catch (e) {}
-    const data = await this.json(`${MARU_READER}/episodes/${id}`);
-    if (!data?.item) throw new Error("회차를 불러오지 못했습니다.");
-    return data.item;
+    // 예전 리더 API는 서버 이전 중이라 404·시간 초과가 섞여 나와 한 번 더 시도합니다.
+    let last = null;
+    for (let i = 0; i < 2; i++) {
+      try {
+        const data = await this.json(`${MARU_READER}/episodes/${id}`);
+        if (data?.item) return data.item;
+      } catch (e) {
+        last = e;
+      }
+    }
+    throw last || new Error("회차를 불러오지 못했습니다.");
   }
 
   blockMessage(body) {
