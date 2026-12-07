@@ -15,7 +15,7 @@ const mangayomiSources = [
     isManga: false,
     isNsfw: true,
     hasCloudflare: true,
-    version: "0.2.1",
+    version: "0.2.2",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/anime/avsee.js",
@@ -412,18 +412,12 @@ class DefaultExtension extends MProvider {
       .map((f) => this.image(f.attr("src") || f.attr("data-src")))
       .filter((s) => /^https?:\/\//i.test(s));
 
+    // 찾은 영상 주소 목록. 실제 Video 객체는 마지막에 만듭니다(HLS는 프록시 항목도 함께).
     const found = [];
-    const add = (u, referer) => {
+    const add = (u, referer, ua) => {
       u = String(u).replace(/\\\//g, "/");
-      if (!/^https?:\/\//i.test(u) || found.some((v) => v.originalUrl === u)) return;
-      const origin = (/^https?:\/\/[^/]+/i.exec(referer) || [this.baseUrl])[0];
-      const isHls = /\.m3u8(\?|$)/i.test(u);
-      found.push({
-        url: u,
-        originalUrl: u,
-        quality: (isHls ? "자동 (HLS)" : "MP4") + (found.length ? ` ${found.length + 1}` : ""),
-        headers: { "User-Agent": AVS_UA, Referer: origin + "/", Origin: origin },
-      });
+      if (!/^https?:\/\//i.test(u) || found.some((v) => v.url === u)) return;
+      found.push({ url: u, referer, ua: ua || AVS_UA });
     };
     const scan = (text, referer) => {
       for (const m of String(text).matchAll(/https?:(?:\\?\/){2}[^"'\s<>]+?\.(?:m3u8|mp4)(?:\?[^"'\s<>]*)?/gi)) add(m[0], referer);
@@ -442,7 +436,28 @@ class DefaultExtension extends MProvider {
       throw new Error("이 글에서 플레이어를 찾지 못했습니다. 웹뷰 버튼으로 사이트에서 직접 보세요.");
     if (!found.length)
       throw new Error("이 영상의 재생 주소를 찾지 못했습니다. 웹뷰 버튼으로 사이트에서 직접 보세요.");
-    return found;
+    return this.toVideos(found);
+  }
+
+  // 영상 서버에는 플레이어 주소를 Referer/Origin으로, 웹뷰가 쓴 User-Agent를 그대로 보냅니다.
+  // HLS(m3u8)는 Glitch HLS 프록시를 거친 항목을 먼저 넣습니다: 영상 조각 요청에도 같은 헤더를 붙여 주고
+  // Glitch의 네트워크 경로(SNI 우회 등)로 받아 옵니다. 직접 재생 항목도 함께 넣어 고를 수 있게 합니다.
+  async toVideos(found) {
+    const videos = [];
+    for (const f of found) {
+      const origin = (/^https?:\/\/[^/]+/i.exec(f.referer) || [this.baseUrl])[0];
+      const host = (/^https?:\/\/([^/]+)/i.exec(f.url) || [, ""])[1];
+      const headers = { "User-Agent": f.ua, Referer: origin + "/", Origin: origin };
+      const isHls = /\.m3u8(\?|$)/i.test(f.url);
+      if (isHls && typeof createHlsProxyUrl === "function") {
+        try {
+          const local = await createHlsProxyUrl(f.url, headers);
+          if (local) videos.push({ url: local, originalUrl: f.url, quality: `HLS 프록시 · ${host}`, headers });
+        } catch (e) {}
+      }
+      videos.push({ url: f.url, originalUrl: f.url, quality: `${isHls ? "HLS" : "MP4"} 직접 · ${host}`, headers });
+    }
+    return videos;
   }
 
   // 플레이어 페이지를 웹뷰로 열고 <video> 주소와 브라우저가 불러온 m3u8/mp4 주소를 모읍니다.
@@ -471,7 +486,7 @@ class DefaultExtension extends MProvider {
         var n = Object.keys(urls).length;
         if ((n && tries > 4) || tries > 40) {
           clearInterval(timer);
-          window.flutter_inappwebview.callHandler("setResponse", JSON.stringify({ urls: Object.keys(urls), frames: Object.keys(frames) }));
+          window.flutter_inappwebview.callHandler("setResponse", JSON.stringify({ urls: Object.keys(urls), frames: Object.keys(frames), ua: navigator.userAgent }));
         }
       }, 500);
     })();`;
@@ -483,7 +498,7 @@ class DefaultExtension extends MProvider {
       return;
     }
     if (!out) return;
-    for (const u of out.urls || []) add(u, src);
+    for (const u of out.urls || []) add(u, src, out.ua);
     if (!(out.urls || []).length && depth < 1)
       for (const f of (out.frames || []).slice(0, 2)) await this.sniffPlayer(f, add, depth + 1);
   }
