@@ -15,7 +15,7 @@ const mangayomiSources = [
     isManga: false,
     isNsfw: true,
     hasCloudflare: true,
-    version: "0.2.2",
+    version: "0.2.3",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/anime/avsee.js",
@@ -414,23 +414,32 @@ class DefaultExtension extends MProvider {
 
     // 찾은 영상 주소 목록. 실제 Video 객체는 마지막에 만듭니다(HLS는 프록시 항목도 함께).
     const found = [];
-    const add = (u, referer, ua) => {
+    const add = (u, referer, ua, label) => {
       u = String(u).replace(/\\\//g, "/");
       if (!/^https?:\/\//i.test(u) || found.some((v) => v.url === u)) return;
-      found.push({ url: u, referer, ua: ua || AVS_UA });
-    };
-    const scan = (text, referer) => {
-      for (const m of String(text).matchAll(/https?:(?:\\?\/){2}[^"'\s<>]+?\.(?:m3u8|mp4)(?:\?[^"'\s<>]*)?/gi)) add(m[0], referer);
+      found.push({ url: u, referer, ua: ua || AVS_UA, label: label || "" });
     };
 
-    scan(html, this.baseUrl + path);
+    // 플레이어 주소: /player/player.php?720=http://cdn.apiavsee.com/....mp4 처럼 화질=영상주소 형태.
+    // 1) 플레이어를 웹뷰로 열어 브라우저가 실제로 재생하는 주소를 먼저 넣고
+    // 2) 플레이어 주소에 들어 있는 영상 주소(화질별)를 예비 항목으로 넣습니다.
+    for (const src of frames) await this.sniffPlayer(src, add, 0);
     for (const src of frames) {
-      if (found.length) break;
-      try {
-        const res = await this.client.get(src, { "User-Agent": AVS_UA, Referer: this.baseUrl + "/" });
-        if (res.statusCode >= 200 && res.statusCode < 300) scan(res.body, src);
-      } catch (e) {}
-      if (!found.length) await this.sniffPlayer(src, add, 0);
+      const q = String(src.split("?")[1] || "").split("&");
+      for (const pair of q) {
+        const i = pair.indexOf("=");
+        if (i < 0) continue;
+        const key = decodeURIComponent(pair.slice(0, i));
+        let val = pair.slice(i + 1);
+        try {
+          val = decodeURIComponent(val);
+        } catch (e) {}
+        if (/^https?:\/\/\S+\.(mp4|m3u8)(\?|$)/i.test(val)) add(val, src, AVS_UA, /^\d+$/.test(key) ? key + "p" : key);
+      }
+    }
+    // 그래도 없으면 상세·플레이어 HTML에 적힌 주소를 찾습니다.
+    if (!found.length) {
+      for (const m of String(html).matchAll(/https?:(?:\\?\/){2}[^"'\s<>]+?\.(?:m3u8|mp4)(?:\?[^"'\s<>]*)?/gi)) add(m[0], this.baseUrl + path);
     }
     if (!frames.length && !found.length)
       throw new Error("이 글에서 플레이어를 찾지 못했습니다. 웹뷰 버튼으로 사이트에서 직접 보세요.");
@@ -455,7 +464,8 @@ class DefaultExtension extends MProvider {
           if (local) videos.push({ url: local, originalUrl: f.url, quality: `HLS 프록시 · ${host}`, headers });
         } catch (e) {}
       }
-      videos.push({ url: f.url, originalUrl: f.url, quality: `${isHls ? "HLS" : "MP4"} 직접 · ${host}`, headers });
+      const tag = f.label ? `${f.label} · ` : "웹뷰 확인 · ";
+      videos.push({ url: f.url, originalUrl: f.url, quality: `${tag}${isHls ? "HLS" : "MP4"} · ${host}`, headers });
     }
     return videos;
   }
