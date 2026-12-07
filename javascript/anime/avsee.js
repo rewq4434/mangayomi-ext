@@ -15,7 +15,7 @@ const mangayomiSources = [
     isManga: false,
     isNsfw: true,
     hasCloudflare: true,
-    version: "0.2.0",
+    version: "0.2.1",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/anime/avsee.js",
@@ -400,43 +400,91 @@ class DefaultExtension extends MProvider {
   }
 
   // ---------- 재생 ----------
-  // 본문의 플레이어(iframe) 페이지에서 m3u8/mp4 주소를 찾습니다.
-  // 플레이어가 주소를 숨기거나 암호화한 경우는 지원하지 않고 웹뷰로 안내합니다.
+  // 1) 상세 페이지 본문의 플레이어(iframe) 주소를 찾고
+  // 2) 플레이어 페이지 HTML에 m3u8/mp4 주소가 그대로 있으면 그걸 쓰고
+  // 3) 없으면 플레이어 페이지를 앱의 웹뷰로 열어, 플레이어가 실제로 불러온 영상 주소를 가져옵니다.
   async getVideoList(url) {
     const path = this.postPath(url);
     const html = await this.request(this.baseUrl + path);
     const doc = new Document(html);
     const frames = doc
-      .select(".view-content iframe")
+      .select(".view-content iframe, .view-wrap iframe")
       .map((f) => this.image(f.attr("src") || f.attr("data-src")))
       .filter((s) => /^https?:\/\//i.test(s));
 
     const found = [];
-    const add = (u, quality, referer) => {
+    const add = (u, referer) => {
       u = String(u).replace(/\\\//g, "/");
-      if (found.some((v) => v.url === u)) return;
+      if (!/^https?:\/\//i.test(u) || found.some((v) => v.originalUrl === u)) return;
       const origin = (/^https?:\/\/[^/]+/i.exec(referer) || [this.baseUrl])[0];
+      const isHls = /\.m3u8(\?|$)/i.test(u);
       found.push({
         url: u,
         originalUrl: u,
-        quality,
-        headers: { Referer: referer, Origin: origin },
+        quality: (isHls ? "자동 (HLS)" : "MP4") + (found.length ? ` ${found.length + 1}` : ""),
+        headers: { "User-Agent": AVS_UA, Referer: origin + "/", Origin: origin },
       });
     };
     const scan = (text, referer) => {
-      for (const m of String(text).matchAll(/https?:(?:\\?\/){2}[^"'\s<>]+?\.(m3u8|mp4)(?:\?[^"'\s<>]*)?/gi))
-        add(m[0], m[1].toLowerCase() === "m3u8" ? "HLS" : "MP4", referer);
+      for (const m of String(text).matchAll(/https?:(?:\\?\/){2}[^"'\s<>]+?\.(?:m3u8|mp4)(?:\?[^"'\s<>]*)?/gi)) add(m[0], referer);
     };
 
     scan(html, this.baseUrl + path);
     for (const src of frames) {
+      if (found.length) break;
       try {
-        const res = await this.client.get(src, { Referer: this.baseUrl + "/" });
-        scan(res.body, src);
+        const res = await this.client.get(src, { "User-Agent": AVS_UA, Referer: this.baseUrl + "/" });
+        if (res.statusCode >= 200 && res.statusCode < 300) scan(res.body, src);
       } catch (e) {}
+      if (!found.length) await this.sniffPlayer(src, add, 0);
     }
+    if (!frames.length && !found.length)
+      throw new Error("이 글에서 플레이어를 찾지 못했습니다. 웹뷰 버튼으로 사이트에서 직접 보세요.");
     if (!found.length)
       throw new Error("이 영상의 재생 주소를 찾지 못했습니다. 웹뷰 버튼으로 사이트에서 직접 보세요.");
     return found;
+  }
+
+  // 플레이어 페이지를 웹뷰로 열고 <video> 주소와 브라우저가 불러온 m3u8/mp4 주소를 모읍니다.
+  // 플레이어 안에 또 iframe이 있으면 한 단계 더 들어갑니다.
+  async sniffPlayer(src, add, depth) {
+    const script = `(function () {
+      var tries = 0, urls = {}, frames = {};
+      var grab = function () {
+        document.querySelectorAll("video, video source").forEach(function (v) {
+          var u = v.currentSrc || v.src || v.getAttribute("src") || "";
+          if (/^https?:/i.test(u)) urls[u] = 1;
+        });
+        try {
+          performance.getEntriesByType("resource").forEach(function (e) {
+            if (/\\.(m3u8|mp4)(\\?|$)/i.test(e.name)) urls[e.name] = 1;
+          });
+        } catch (e) {}
+        document.querySelectorAll("iframe").forEach(function (f) { if (/^https?:/i.test(f.src)) frames[f.src] = 1; });
+        var v = document.querySelector("video");
+        if (v && v.paused) { try { v.muted = true; v.play(); } catch (e) {} }
+        var btn = document.querySelector(".vjs-big-play-button, .jw-display-icon-container, .plyr__control--overlaid, .play-button, button[aria-label*=Play]");
+        if (btn && tries % 4 === 1) { try { btn.click(); } catch (e) {} }
+      };
+      var timer = setInterval(function () {
+        tries++; grab();
+        var n = Object.keys(urls).length;
+        if ((n && tries > 4) || tries > 40) {
+          clearInterval(timer);
+          window.flutter_inappwebview.callHandler("setResponse", JSON.stringify({ urls: Object.keys(urls), frames: Object.keys(frames) }));
+        }
+      }, 500);
+    })();`;
+    let out = null;
+    try {
+      const raw = await evaluateJavascriptViaWebview(src, { Referer: this.baseUrl + "/" }, [script], 30);
+      out = JSON.parse(String(raw || "null"));
+    } catch (e) {
+      return;
+    }
+    if (!out) return;
+    for (const u of out.urls || []) add(u, src);
+    if (!(out.urls || []).length && depth < 1)
+      for (const f of (out.frames || []).slice(0, 2)) await this.sniffPlayer(f, add, depth + 1);
   }
 }
