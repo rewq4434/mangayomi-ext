@@ -15,7 +15,7 @@ const mangayomiSources = [
     isManga: false,
     isNsfw: true,
     hasCloudflare: true,
-    version: "0.3.0",
+    version: "0.3.1",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/anime/avsee.js",
@@ -136,9 +136,19 @@ class DefaultExtension extends MProvider {
   }
 
   // 모든 페이지 요청은 여기로 모읍니다.
-  // 로그인이 필요해 보이면 설정된 아이디로 한 번 로그인한 뒤 다시 불러옵니다.
+  // 아이디가 설정돼 있으면 기본으로 자동 로그인합니다: 받은 페이지가 로그아웃 상태면 로그인 후 다시 불러옵니다.
+  // 로그인이 꼭 필요한 페이지인데 아이디가 없으면 안내합니다.
   async request(url) {
     let html = await this.fetchHtml(url);
+    if (this.hasLogin && this.isLoggedOut(html) && !this.recentlyTriedLogin()) {
+      try {
+        await this.login();
+        html = await this.fetchHtml(url);
+      } catch (e) {
+        // 자동 로그인이 실패해도 비회원으로 볼 수 있는 페이지는 그대로 보여줍니다.
+        if (this.needsLogin(html)) throw e;
+      }
+    }
     if (this.needsLogin(html)) {
       if (!this.hasLogin) throw new Error("로그인이 필요합니다. 확장 설정에 아이디·비밀번호를 넣거나, 웹뷰에서 로그인한 뒤 다시 시도해 주세요.");
       await this.login();
@@ -170,6 +180,17 @@ class DefaultExtension extends MProvider {
     return !!(this.loginId && this.loginPassword);
   }
 
+  // 사이드바에 로그인 링크만 있고 로그아웃 링크가 없으면 로그아웃 상태입니다.
+  isLoggedOut(html) {
+    const h = String(html || "");
+    return !/logout\.php/.test(h) && /\/bbs\/login\.php/.test(h);
+  }
+
+  // 자동 로그인을 너무 자주 시도하지 않도록 10분에 한 번만 (실패했을 때 매 페이지마다 반복하지 않게).
+  recentlyTriedLogin() {
+    return !!(this._loginAt && Date.now() - this._loginAt < 10 * 60 * 1000);
+  }
+
   // 그누보드가 비회원에게 보내는 안내(경고창 후 뒤로가기/로그인 페이지로 이동)인지 확인합니다.
   needsLogin(html) {
     const h = String(html || "");
@@ -181,41 +202,61 @@ class DefaultExtension extends MProvider {
     );
   }
 
-  // 웹뷰에서 로그인 페이지를 열고, 사이트의 로그인 폼 그대로(숨은 값 포함) 아이디·비밀번호를 보내 로그인합니다.
+  // 웹뷰에서 로그인 페이지(/bbs/login.php)를 열어 사이트의 로그인 절차를 그대로 밟습니다.
+  // - 아이디·비밀번호를 넣고 "자동로그인"(최대 14일 유지)을 체크
+  // - 로그인 폼의 Cloudflare 캡차(Turnstile)는 우회하지 않고, 웹뷰에서 스스로 통과될 때까지 기다림
+  // - 로그인 버튼을 눌러 제출(사이트 보안 스크립트 포함). 이동한 페이지에서 다시 실행되면 결과를 알림
   // 웹뷰 쿠키는 앱 전체에서 공유되므로 이후 웹뷰로 여는 페이지는 로그인 상태가 됩니다.
   async login() {
-    if (this._loginAt && Date.now() - this._loginAt < 60 * 1000) return;
     this._loginAt = Date.now();
     const id = JSON.stringify(this.loginId);
     const pw = JSON.stringify(this.loginPassword);
     const script = `(function () {
-      var send = function (v) { window.flutter_inappwebview.callHandler("setResponse", v); };
-      if (document.querySelector('a[href*="logout.php"]')) return send("ALREADY");
-      var idEl = document.querySelector('input[name="mb_id"]');
-      var pwEl = document.querySelector('input[name="mb_password"]');
-      if (!idEl || !pwEl || !idEl.form) return send("NOFORM");
-      idEl.value = ${id}; pwEl.value = ${pw};
-      var form = idEl.form;
-      var auto = form.querySelector('input[name="auto_login"]'); if (auto) auto.checked = true;
-      fetch(form.action || "/bbs/login_check.php", { method: "POST", body: new FormData(form), credentials: "include" })
-        .then(function (r) { return r.text(); })
-        .then(function (t) {
-          var m = /alert\\(["']([^"']{0,120})/.exec(t);
-          return fetch("/", { credentials: "include" }).then(function (r) { return r.text(); })
-            .then(function (home) { send(/logout\\.php/.test(home) ? "OK" : "FAIL:" + (m ? m[1] : "")); });
-        })
-        .catch(function (e) { send("FAIL:" + e); });
+      var send = function (v) { try { window.flutter_inappwebview.callHandler("setResponse", v); } catch (e) {} };
+      if (document.querySelector('a[href*="logout.php"]')) return send("OK");
+      var form = document.forms.flogin || (document.querySelector('input[name="mb_id"]') || {}).form;
+      if (!form) {
+        var t = document.body ? document.body.innerText : "";
+        return send(/로그인|아이디|비밀번호/.test(t) ? "FAIL:" + t.slice(0, 120) : "NOFORM");
+      }
+      if (window.__avsLoginSent) return;
+      form.querySelector('input[name="mb_id"]').value = ${id};
+      form.querySelector('input[name="mb_password"]').value = ${pw};
+      var auto = form.querySelector('input[name="auto_login"]');
+      if (auto) auto.checked = true;
+      var tries = 0;
+      var timer = setInterval(function () {
+        tries++;
+        var cap = form.querySelector('input[name="cf-turnstile-response"]');
+        var needCap = !!form.querySelector(".cf-turnstile");
+        if (!needCap || (cap && cap.value)) {
+          clearInterval(timer);
+          window.__avsLoginSent = true;
+          var btn = form.querySelector('button[type="submit"], input[type="submit"]');
+          if (form.requestSubmit) form.requestSubmit(btn || undefined); else if (btn) btn.click(); else form.submit();
+          // 제출 후 이 페이지가 바뀌지 않으면(경고창 등) 잠시 뒤 상태를 알림
+          setTimeout(function () { send(document.querySelector('a[href*="logout.php"]') ? "OK" : "SUBMITTED"); }, 8000);
+        } else if (tries > 50) {
+          clearInterval(timer);
+          send("CAPTCHA");
+        }
+      }, 500);
     })();`;
     let res = "";
     try {
-      res = String((await evaluateJavascriptViaWebview(this.baseUrl + "/bbs/login.php", {}, [script], 40)) || "");
+      res = String((await evaluateJavascriptViaWebview(this.baseUrl + "/bbs/login.php", {}, [script], 45)) || "");
     } catch (e) {
       throw new Error("웹뷰로 로그인하지 못했습니다. 웹뷰에서 직접 로그인해 주세요.");
     }
-    if (res === "OK" || res === "ALREADY") return;
+    if (res === "OK") return;
+    if (res === "CAPTCHA")
+      throw new Error("로그인 캡차가 자동으로 통과되지 않았습니다. 웹뷰에서 직접 로그인해 주세요(자동로그인 체크 시 최대 14일 유지).");
     if (res === "NOFORM") throw new Error("로그인 화면을 찾지 못했습니다. 웹뷰에서 직접 로그인해 주세요.");
-    const why = res.replace(/^FAIL:/, "").trim();
-    throw new Error("로그인에 실패했습니다" + (why ? `: ${why}` : ". 아이디·비밀번호를 확인해 주세요."));
+    if (res.startsWith("FAIL:")) throw new Error("로그인에 실패했습니다: " + res.slice(5).trim());
+    // 제출 후 결과를 못 받았거나("" / SUBMITTED) → 첫 화면으로 로그인 여부를 확인합니다.
+    const home = await this.fetchHtml(this.baseUrl + "/");
+    if (/logout\.php/.test(home)) return;
+    throw new Error("로그인에 실패했습니다. 아이디·비밀번호를 확인하거나 웹뷰에서 직접 로그인해 주세요.");
   }
 
   async clientHtml(url) {
