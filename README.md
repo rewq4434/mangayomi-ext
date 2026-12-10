@@ -21,6 +21,7 @@ https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/index.json
 | 마루마루 소설 | 소설 | marumaru112.com | `javascript/marumaru.js` |
 | 북코 소설 | 소설 | 015.bookkor.com | `javascript/novel/bookkor.js` |
 | Hitomi (한국어 / 日本語 / English / 전체 언어) | 만화 | hitomi.la | `javascript/manga/hitomi.js` |
+| 망가24 | 만화 | ko.manga24.net | `javascript/manga/manga24.js` |
 | 123AV | 애니(동영상) | 123av.com | `javascript/anime/123av.js` |
 | AVsee | 애니(동영상) | 04.avsee.is | `javascript/anime/avsee.js` |
 
