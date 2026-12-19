@@ -14,7 +14,7 @@ const mangayomiSources = [
     isManga: true,
     isNsfw: true,
     hasCloudflare: false,
-    version: "1.0.7",
+    version: "1.0.8",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/marumaru.js",
@@ -32,7 +32,7 @@ const mangayomiSources = [
     isManga: true,
     isNsfw: true,
     hasCloudflare: false,
-    version: "1.0.7",
+    version: "1.0.8",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/marumaru.js",
@@ -50,7 +50,7 @@ const mangayomiSources = [
     isManga: false,
     isNsfw: true,
     hasCloudflare: false,
-    version: "1.0.7",
+    version: "1.0.8",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/marumaru.js",
@@ -93,6 +93,18 @@ function maruEscape(s) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+// 본문 파일 등 Content-Type에 charset이 없는 응답은 앱이 UTF-8을 Latin-1로 읽어 한글이 깨집니다.
+// 모든 글자가 0xFF 이하이고 높은 바이트가 있을 때만 UTF-8로 다시 해석합니다(정상 한글은 그대로 둠).
+function maruUtf8Fix(body) {
+  body = String(body || "");
+  if (!/[\x80-\xff]/.test(body) || /[^\x00-\xff]/.test(body)) return body;
+  try {
+    return decodeURIComponent(body.replace(/[%\x80-\xff]/g, (c) => "%" + c.charCodeAt(0).toString(16).padStart(2, "0")));
+  } catch (e) {
+    return body;
+  }
 }
 
 class DefaultExtension extends MProvider {
@@ -164,7 +176,7 @@ class DefaultExtension extends MProvider {
         const headers = { "User-Agent": MARU_UA, Accept: "application/json" };
         if (String(url).startsWith(this.baseUrl)) headers.Referer = this.baseUrl + "/";
         const res = await this.client.get(url, headers);
-        if (res.statusCode >= 200 && res.statusCode < 300) return JSON.parse(res.body);
+        if (res.statusCode >= 200 && res.statusCode < 300) return JSON.parse(maruUtf8Fix(res.body));
         lastError = new Error(`사이트 요청에 실패했습니다 (HTTP ${res.statusCode}).`);
         if (![408, 429, 500, 502, 503, 504].includes(res.statusCode)) break;
       } catch (e) {
@@ -467,7 +479,7 @@ class DefaultExtension extends MProvider {
     const embed = item.embed_url;
     if (embed && /^https?:\/\//i.test(embed) && !/\/api\/v1\/reader\//.test(embed)) {
       const res = await this.client.get(embed, this.getHeaders());
-      const text = String(res.body || "").replace(/^﻿/, "").trim();
+      const text = maruUtf8Fix(res.body).replace(/^\uFEFF/, "").trim();
       body = [];
       if (text.startsWith("[")) {
         try {
