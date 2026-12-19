@@ -1,4 +1,4 @@
-// 마루마루 (marumaru112.com) - 웹툰 / 만화 / 웹소설
+// 마루마루 (marumaru119.com) - 웹툰 / 만화 / 웹소설
 // 사이트는 React SPA이고, 목록은 사이트의 /api, 회차와 본문은 storagewebtoon.store 리더 API에서 가져옵니다.
 // 한 파일로 3개의 소스(웹툰, 만화, 소설)를 제공하며 additionalParams의 media 값으로 구분합니다.
 const mangayomiSources = [
@@ -6,7 +6,7 @@ const mangayomiSources = [
     id: 718203541,
     name: "마루마루 웹툰",
     lang: "ko",
-    baseUrl: "https://marumaru112.com",
+    baseUrl: "https://marumaru119.com",
     apiUrl: "",
     iconUrl: "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/marumaru.png",
     typeSource: "single",
@@ -14,7 +14,7 @@ const mangayomiSources = [
     isManga: true,
     isNsfw: true,
     hasCloudflare: false,
-    version: "1.0.6",
+    version: "1.0.7",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/marumaru.js",
@@ -24,7 +24,7 @@ const mangayomiSources = [
     id: 718203542,
     name: "마루마루 만화",
     lang: "ko",
-    baseUrl: "https://marumaru112.com",
+    baseUrl: "https://marumaru119.com",
     apiUrl: "",
     iconUrl: "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/marumaru.png",
     typeSource: "single",
@@ -32,7 +32,7 @@ const mangayomiSources = [
     isManga: true,
     isNsfw: true,
     hasCloudflare: false,
-    version: "1.0.6",
+    version: "1.0.7",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/marumaru.js",
@@ -42,7 +42,7 @@ const mangayomiSources = [
     id: 718203543,
     name: "마루마루 소설",
     lang: "ko",
-    baseUrl: "https://marumaru112.com",
+    baseUrl: "https://marumaru119.com",
     apiUrl: "",
     iconUrl: "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/marumaru.png",
     typeSource: "single",
@@ -50,7 +50,7 @@ const mangayomiSources = [
     isManga: false,
     isNsfw: true,
     hasCloudflare: false,
-    version: "1.0.6",
+    version: "1.0.7",
     dateFormat: "",
     dateFormatLocale: "",
     pkgPath: "javascript/marumaru.js",
@@ -139,7 +139,7 @@ class DefaultExtension extends MProvider {
           summary: "도메인이 바뀌면 새 주소를 입력하세요. 비우면 기본 주소를 사용합니다.",
           value: "",
           dialogTitle: "사이트 주소",
-          dialogMessage: "예: https://marumaru112.com",
+          dialogMessage: "예: https://marumaru119.com",
         },
       },
     ];
@@ -159,7 +159,11 @@ class DefaultExtension extends MProvider {
     let lastError = null;
     for (let i = 0; i < 2; i++) {
       try {
-        const res = await this.client.get(url, { ...this.getHeaders(), Accept: "application/json" });
+        // 데이터 서버에는 Referer를 보내지 않습니다: 리더 서버는 Referer가 예전 마루마루 주소(111·112 등)면
+        // 404를 줘서, 사이트 주소가 바뀔 때마다 소설 본문이 막혔습니다. 사이트 주소로 보내는 요청에만 붙입니다.
+        const headers = { "User-Agent": MARU_UA, Accept: "application/json" };
+        if (String(url).startsWith(this.baseUrl)) headers.Referer = this.baseUrl + "/";
+        const res = await this.client.get(url, headers);
         if (res.statusCode >= 200 && res.statusCode < 300) return JSON.parse(res.body);
         lastError = new Error(`사이트 요청에 실패했습니다 (HTTP ${res.statusCode}).`);
         if (![408, 429, 500, 502, 503, 504].includes(res.statusCode)) break;
@@ -294,6 +298,7 @@ class DefaultExtension extends MProvider {
     const episodes = [...seen.values()].sort((a, b) => (Number(b.number) || 0) - (Number(a.number) || 0));
 
     const paidIds = await this.findPaidEpisodes(episodes);
+    const notReady = this.media === "NOVEL" && w.id != null ? await this.notReadyEpisodes(w.id) : {};
 
     const chapters = episodes.map((e) => {
       const t = Date.parse(String(e.published_at || ""));
@@ -305,11 +310,13 @@ class DefaultExtension extends MProvider {
       if (e.show_status && e.show_status !== "표시가능") name += ` (${e.show_status})`;
       const paid = paidIds.has(e.id);
       if (paid) name = "🔒 " + name;
+      const pending = !!notReady[e.id];
+      if (pending) name = "⏳ " + name;
       return {
         name,
         url: "/episodes/" + e.id,
         dateUpload: Number.isFinite(t) ? String(t) : null,
-        scanlator: paid ? "포인트 구매 회차" : null,
+        scanlator: paid ? "포인트 구매 회차" : pending ? "본문 준비 중" : null,
       };
     });
 
@@ -343,7 +350,7 @@ class DefaultExtension extends MProvider {
       const batch = episodes.slice(i, i + BATCH);
       const results = await Promise.all(
         batch.map((e) =>
-          this.episodeById(e.id)
+          this.episodeById(e.id, true)
             .then((item) => (item?.body || []).some((b) => b && b.kind === "paid"))
             .catch(() => false),
         ),
@@ -368,26 +375,70 @@ class DefaultExtension extends MProvider {
     return this.episodeById(m[1]);
   }
 
-  async episodeById(id) {
+  // quick: 유료 회차 확인처럼 빠르게 볼 때는 리더 서버까지 찾아가지 않습니다.
+  async episodeById(id, quick = false) {
+    let d = null;
     try {
-      const d = await this.api("/api/episodes/" + id);
+      d = await this.api("/api/episodes/" + id);
       if (d && d.id != null && typeof d.bodyJson === "string") {
         const body = JSON.parse(d.bodyJson || "[]");
-        // 일부 회차(특히 소설)는 여기서 빈 본문이 와서, 그때는 예전 리더 API로 넘어갑니다.
         if (Array.isArray(body) && body.length) return { id: d.id, number: d.number, title: d.title, body };
       }
     } catch (e) {}
-    // 예전 리더 API는 서버 이전 중이라 404·시간 초과가 섞여 나와 한 번 더 시도합니다.
-    let last = null;
-    for (let i = 0; i < 2; i++) {
-      try {
-        const data = await this.json(`${MARU_READER}/episodes/${id}`);
+    if (quick) return { id, body: [] };
+
+    // 소설 등은 여기서 본문이 비어(null) 옵니다. 사이트처럼 리더 서버에서 받는데,
+    // 리더 서버는 회차 번호(id)가 사이트와 달라서, 작품의 리더 회차 목록에서 같은 화수를 찾아 그 번호로 받습니다.
+    const workId = d?.work?.id;
+    if (workId != null && d.number != null) {
+      const rid = await this.readerEpisodeId(workId, d.number, d.title);
+      if (rid != null) {
+        const data = await this.json(`${MARU_READER}/episodes/${rid}`);
         if (data?.item) return data.item;
-      } catch (e) {
-        last = e;
       }
     }
-    throw last || new Error("회차를 불러오지 못했습니다.");
+    // 마지막으로 같은 번호로 리더 서버에 물어봅니다(예전 방식).
+    const data = await this.json(`${MARU_READER}/episodes/${id}`);
+    if (!data?.item) throw new Error("회차를 불러오지 못했습니다.");
+    return data.item;
+  }
+
+  // 작품의 리더 회차 목록(100개씩)에서 화수 → 리더 회차 번호. 작품마다 10분간 기억합니다.
+  async readerEpisodeId(workId, number, title) {
+    const cache = (this._readerMaps = this._readerMaps || {});
+    let hit = cache[workId];
+    if (!hit || Date.now() - hit.at > 10 * 60 * 1000) {
+      const base = `${MARU_READER}/works/${workId}`;
+      const first = await this.json(`${base}?page=1&size=${MARU_EP_SIZE}`);
+      const pages = Math.min(Math.ceil(Number(first?.total || 0) / MARU_EP_SIZE), 200);
+      const rest = [];
+      for (let p = 2; p <= pages; p++) rest.push(this.json(`${base}?page=${p}&size=${MARU_EP_SIZE}`).catch(() => null));
+      const byNum = {};
+      const byTitle = {};
+      const notReady = {};
+      for (const page of [first, ...(await Promise.all(rest))]) {
+        for (const e of page?.episodes || []) {
+          if (!e || e.id == null) continue;
+          if (byNum[e.number] == null) byNum[e.number] = e.id;
+          if (e.ready === false) notReady[e.id] = true;
+          if (e.title && byTitle[e.title] == null) byTitle[e.title] = e.id;
+        }
+      }
+      hit = cache[workId] = { at: Date.now(), byNum, byTitle, notReady };
+      const keys = Object.keys(cache);
+      if (keys.length > 20) delete cache[keys[0]];
+    }
+    return hit.byNum[number] ?? (title ? hit.byTitle[title] : null) ?? null;
+  }
+
+  // 소설: 서버에 본문이 아직 올라오지 않은(ready=false) 회차 id 목록
+  async notReadyEpisodes(workId) {
+    try {
+      await this.readerEpisodeId(workId, -1, null);
+      return this._readerMaps[workId]?.notReady || {};
+    } catch (_) {
+      return {};
+    }
   }
 
   blockMessage(body) {
@@ -438,7 +489,11 @@ class DefaultExtension extends MProvider {
         parts.push(`<p><img src="${maruEscape(b.url)}"></p>`);
       }
     }
-    if (!parts.length) throw new Error(this.blockMessage(body) || "회차 본문이 비어 있습니다.");
+    if (!parts.length) {
+      if (item.ready === false)
+        throw new Error("이 회차는 아직 사이트에 본문이 올라오지 않았습니다(사이트에서도 볼 수 없어요). 나중에 다시 시도해 주세요.");
+      throw new Error(this.blockMessage(body) || "회차 본문이 비어 있습니다.");
+    }
     return `<h2>${maruEscape(item.title || name || "")}</h2>\n${parts.join("\n")}`;
   }
 

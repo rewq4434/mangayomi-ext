@@ -176,12 +176,12 @@
     "id": 718203541,
     "name": "마루마루 웹툰",
     "lang": "ko",
-    "baseUrl": "https://marumaru112.com",
+    "baseUrl": "https://marumaru119.com",
     "apiUrl": "",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "isNsfw": true,
     "additionalParams": "{\"media\":\"WEBTOON\"}",
-    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/marumaru.js?v=1.0.6",
+    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/marumaru.js?v=1.0.7",
     "iconUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/marumaru.png"
   },
   {
@@ -197,12 +197,12 @@
     "id": 718203542,
     "name": "마루마루 만화",
     "lang": "ko",
-    "baseUrl": "https://marumaru112.com",
+    "baseUrl": "https://marumaru119.com",
     "apiUrl": "",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "isNsfw": true,
     "additionalParams": "{\"media\":\"MANHWA\"}",
-    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/marumaru.js?v=1.0.6",
+    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/marumaru.js?v=1.0.7",
     "iconUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/marumaru.png"
   },
   {
@@ -218,12 +218,12 @@
     "id": 718203543,
     "name": "마루마루 소설",
     "lang": "ko",
-    "baseUrl": "https://marumaru112.com",
+    "baseUrl": "https://marumaru119.com",
     "apiUrl": "",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "isNsfw": true,
     "additionalParams": "{\"media\":\"NOVEL\"}",
-    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/marumaru.js?v=1.0.6",
+    "sourceCodeUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/javascript/marumaru.js?v=1.0.7",
     "iconUrl": "https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/icon/marumaru.png"
   },
   {

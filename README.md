@@ -16,9 +16,9 @@ https://raw.githubusercontent.com/rewq4434/mangayomi-ext/main/index.json
 
 | 이름 | 종류 | 사이트 | 파일 |
 |---|---|---|---|
-| 마루마루 웹툰 | 만화 | marumaru112.com | `javascript/marumaru.js` |
-| 마루마루 만화 | 만화 | marumaru112.com | `javascript/marumaru.js` |
-| 마루마루 소설 | 소설 | marumaru112.com | `javascript/marumaru.js` |
+| 마루마루 웹툰 | 만화 | marumaru119.com | `javascript/marumaru.js` |
+| 마루마루 만화 | 만화 | marumaru119.com | `javascript/marumaru.js` |
+| 마루마루 소설 | 소설 | marumaru119.com | `javascript/marumaru.js` |
 | 북코 소설 | 소설 | 015.bookkor.com | `javascript/novel/bookkor.js` |
 | Hitomi (한국어 / 日本語 / English / 전체 언어) | 만화 | hitomi.la | `javascript/manga/hitomi.js` |
 | 망가24 | 만화 | ko.manga24.net | `javascript/manga/manga24.js` |
